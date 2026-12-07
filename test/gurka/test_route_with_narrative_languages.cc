@@ -78,6 +78,8 @@ const std::vector<std::pair<std::string, std::string>> RouteWithNarrativeLanguag
     {"fi-FI", "Käänny oikealle kadulle Main Street."},
     {"fr", "Tournez à droite dans Main Street."},
     {"fr-FR", "Tournez à droite dans Main Street."},
+    {"he", "פנה ימינה אל Main Street."},
+    {"he-IL", "פנה ימינה אל Main Street."},
     {"hi", "Main Street पर दाएँ मुड़ें."},
     {"hi-IN", "Main Street पर दाएँ मुड़ें."},
     {"hu", "Forduljon jobbra a(z) Main Street utcára."},
@@ -109,12 +111,14 @@ const std::vector<std::pair<std::string, std::string>> RouteWithNarrativeLanguag
     {"sl-SI", "Zavijte desno na Main Street."},
     {"sv", "Sväng höger in på Main Street."},
     {"sv-SE", "Sväng höger in på Main Street."},
-    {"tr", "Main Street caddesine doğru sağa dönün."},
-    {"tr-TR", "Main Street caddesine doğru sağa dönün."},
+    {"tr", "Main Street yönüne sağa dönün."},
+    {"tr-TR", "Main Street yönüne sağa dönün."},
     {"uk", "Поверніть праворуч на Main Street."},
     {"uk-UA", "Поверніть праворуч на Main Street."},
     {"vi", "Rẽ phải vào Main Street."},
     {"vi-VN", "Rẽ phải vào Main Street."},
+    {"zh", "右转进入Main Street。"},
+    {"zh-CN", "右转进入Main Street。"},
 };
 
 ///////////////////////////////////////////////////////////////////////////////
