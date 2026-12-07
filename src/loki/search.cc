@@ -22,10 +22,6 @@ PointLL point_ll_from_latlng(const valhalla::LatLng& latlng) {
   return PointLL(latlng.lng(), latlng.lat());
 }
 
-template <typename T> inline T square(T v) {
-  return v * v;
-}
-
 enum class CircleInBbox : uint8_t { OUTSIDE = 0, INSIDE = 1, INTERSECTS = 2 };
 
 CircleInBbox circle_intersects_bounds(const PointLL& center,
@@ -42,12 +38,13 @@ CircleInBbox circle_intersects_bounds(const PointLL& center,
 
   float dx = closest_x - center.lng();
   float dy = closest_y - center.lat();
-  float distance_squared = square(dx) + square(dy);
+  float distance_squared = sqr(dx) + sqr(dy);
 
-  return distance_squared <= square(radius_deg) ? CircleInBbox::INTERSECTS : CircleInBbox::OUTSIDE;
+  return distance_squared <= sqr(radius_deg) ? CircleInBbox::INTERSECTS : CircleInBbox::OUTSIDE;
 }
 
 bool search_filter(const DirectedEdge* edge,
+                   const GraphId& edge_id,
                    const DynamicCost& costing,
                    const graph_tile_ptr& tile,
                    const valhalla::SearchFilter& filter) {
@@ -64,9 +61,11 @@ bool search_filter(const DirectedEdge* edge,
          (filter.exclude_toll() && edge->toll()) ||
          (filter.exclude_ramp() && (edge->use() == Use::kRamp)) ||
          (filter.exclude_ferry() && (edge->use() == Use::kFerry || edge->use() == Use::kRailFerry)) ||
+         (filter.exclude_steps() && edge->use() == Use::kSteps) ||
          (filter.exclude_closures() && (costing.flow_mask() & kCurrentFlowMask) &&
           tile->IsClosed(edge)) ||
-         (filter.level() != kMaxLevel && !tile->edgeinfo(edge).includes_level(filter.level()));
+         (filter.level() != kMaxLevel && !tile->edgeinfo(edge).includes_level(filter.level())) ||
+         (filter.exclude_restricted() && !costing.MeetsAccessRestrictions(edge, tile, edge_id));
 }
 
 bool side_filter(const valhalla::PathEdge& edge, const Location& location, GraphReader& reader) {
@@ -214,8 +213,8 @@ struct candidate_t {
 struct projector_wrapper {
   projector_wrapper(Location* location, GraphReader& reader)
       : binner(make_binner(point_ll_from_latlng(location->ll()))), location(location),
-        bin_center_approximator(bin_center), sq_radius(square(double(location->radius()))),
-        sq_cutoff(square(double(location->search_cutoff()))),
+        bin_center_approximator(bin_center), sq_radius(midgard::sqr(double(location->radius()))),
+        sq_cutoff(midgard::sqr(double(location->search_cutoff()))),
         project(point_ll_from_latlng(location->ll())) {
     // TODO: something more empirical based on radius
     unreachable.reserve(64);
@@ -358,8 +357,8 @@ struct bin_handler_t {
         auto layer = info.layer();
         // do we want this edge, note we have to re-evaluate the filter check because we may be
         // seeing these edges a second time (filtered out before)
-        if (costing->Allowed(edge, tile, kDisallowShortcut) &&
-            !search_filter(edge, *costing, tile, location.search_filter())) {
+        if (costing->Allowed(edge, tile, id, kDisallowShortcut) &&
+            !search_filter(edge, id, *costing, tile, location.search_filter())) {
           auto reach = get_reach(id, edge);
           valhalla::PathEdge path_edge;
           path_edge.set_graph_id(id);
@@ -393,8 +392,8 @@ struct bin_handler_t {
         if (!other_edge)
           continue;
 
-        if (costing->Allowed(other_edge, other_tile, kDisallowShortcut) &&
-            !search_filter(other_edge, *costing, other_tile, location.search_filter())) {
+        if (costing->Allowed(other_edge, other_tile, other_id, kDisallowShortcut) &&
+            !search_filter(other_edge, other_id, *costing, other_tile, location.search_filter())) {
           auto opp_angle = std::fmod(angle + 180.f, 360.f);
           auto reach = get_reach(other_id, other_edge);
 
@@ -468,8 +467,8 @@ struct bin_handler_t {
                         GetOffsetForHeading(candidate.edge->classification(), candidate.edge->use()),
                         candidate.edge->forward());
       auto layer = candidate.edge_info->layer();
-      auto sq_tolerance = square(double(location.street_side_tolerance()));
-      auto sq_max_distance = square(double(location.street_side_max_distance()));
+      auto sq_tolerance = midgard::sqr(double(location.street_side_tolerance()));
+      auto sq_max_distance = midgard::sqr(double(location.street_side_max_distance()));
       auto display_pt = point_ll_from_latlng(location.display_ll());
       auto side =
           candidate.get_side((location.has_display_ll() ? display_pt : pt), angle,
@@ -495,8 +494,8 @@ struct bin_handler_t {
       bc->set_radius(candidate.bounding_circle.second);
 
       // correlate the edge we found if its not filtered out
-      bool hard_filtered =
-          search_filter(candidate.edge, *costing, candidate.tile, location.search_filter());
+      bool hard_filtered = search_filter(candidate.edge, candidate.edge_id, *costing, candidate.tile,
+                                         location.search_filter());
       if (!hard_filtered && (side_filter(path_edge, location, reader) ||
                              heading_filter(location, angle) || layer_filter(location, layer))) {
         location.mutable_correlation()->mutable_filtered_edges()->Add(std::move(path_edge));
@@ -509,8 +508,10 @@ struct bin_handler_t {
       graph_tile_ptr other_tile;
       auto opposing_edge_id = reader.GetOpposingEdgeId(candidate.edge_id, other_edge, other_tile);
 
-      if (other_edge && costing->Allowed(other_edge, other_tile, kDisallowShortcut) &&
-          !search_filter(other_edge, *costing, other_tile, location.search_filter())) {
+      if (other_edge &&
+          costing->Allowed(other_edge, other_tile, opposing_edge_id, kDisallowShortcut) &&
+          !search_filter(other_edge, opposing_edge_id, *costing, other_tile,
+                         location.search_filter())) {
         auto opp_angle = std::fmod(angle + 180.f, 360.f);
         reach = get_reach(opposing_edge_id, other_edge);
         valhalla::PathEdge other_path_edge;
@@ -524,7 +525,7 @@ struct bin_handler_t {
         other_path_edge.set_heading(opp_angle);
         other_path_edge.set_side_of_street(flip_side(side));
 
-        auto* bc = path_edge.mutable_bounding_circle();
+        auto* bc = other_path_edge.mutable_bounding_circle();
         bc->mutable_latlng()->set_lng(candidate.bounding_circle.first.lng());
         bc->mutable_latlng()->set_lat(candidate.bounding_circle.first.lat());
         bc->set_radius(candidate.bounding_circle.second);
@@ -588,8 +589,10 @@ struct bin_handler_t {
     // filtered then the reaches of both edges are the same
 
     const DirectedEdge* opp_edge = nullptr;
-    if (reach.outbound > 0 && reach.inbound > 0 && (opp_edge = reader.GetOpposingEdge(edge, tile)) &&
-        costing->Allowed(opp_edge, tile, kDisallowShortcut)) {
+    GraphId opp_edge_id;
+    if (reach.outbound > 0 && reach.inbound > 0 &&
+        (opp_edge_id = reader.GetOpposingEdgeId(edge_id, opp_edge, tile)) &&
+        costing->Allowed(opp_edge, tile, opp_edge_id, kDisallowShortcut)) {
       directed_reaches[opp_edge] = reach;
     }
     return reach;
@@ -603,13 +606,12 @@ struct bin_handler_t {
     bool has_bounding_circles = tile->header()->has_bounding_circles();
     auto edges = tile->GetBin(begin->bin_index);
     auto bounding_circles = tile->GetBoundingCircles(begin->bin_index);
-    auto bounding_circle = bounding_circles.begin();
-    for (auto edge_it = edges.begin(); edge_it != edges.end(); ++edge_it, ++bounding_circle) {
-      auto edge_id = *edge_it;
+    for (size_t edge_index = 0; edge_index < edges.size(); ++edge_index) {
+      auto edge_id = edges[edge_index];
       bool all_prefiltered = true;
       std::pair<PointLL, double> circle({0, 0}, 0.);
-      if (has_bounding_circles && bounding_circle->is_valid())
-        circle = bounding_circle->get(begin->bin_center_approximator, begin->bin_center);
+      if (has_bounding_circles && bounding_circles[edge_index].is_valid())
+        circle = bounding_circles[edge_index].get(begin->bin_center_approximator, begin->bin_center);
       double radius = circle.second;
 
       // reset the prefiltered flag, in order to not carry over information
@@ -680,10 +682,10 @@ struct bin_handler_t {
 
       // if this edge is filtered
       const auto* edge = tile->directededge(edge_id);
-      if (!costing->Allowed(edge, tile, kDisallowShortcut)) {
+      if (!costing->Allowed(edge, tile, edge_id, kDisallowShortcut)) {
         // but if we couldnt get it or its filtered too then we move on
         if (!(opp_edgeid = reader.GetOpposingEdgeId(edge_id, opp_edge, opp_tile)) ||
-            !costing->Allowed(opp_edge, opp_tile, kDisallowShortcut))
+            !costing->Allowed(opp_edge, opp_tile, opp_edgeid, kDisallowShortcut))
           continue;
         // if we will continue with the opposing edge lets swap it in
         std::swap(edge, opp_edge);
@@ -702,9 +704,10 @@ struct bin_handler_t {
         // before we can be sure that we can completely filter this edge pair for this location
         c_itr->prefiltered =
             c_itr->prefiltered ||
-            (search_filter(edge, *costing, tile, p_itr->location->search_filter()) &&
+            (search_filter(edge, edge_id, *costing, tile, p_itr->location->search_filter()) &&
              (opp_edgeid = reader.GetOpposingEdgeId(edge_id, opp_edge, opp_tile)) &&
-             search_filter(opp_edge, *costing, opp_tile, p_itr->location->search_filter()));
+             search_filter(opp_edge, opp_edgeid, *costing, opp_tile,
+                           p_itr->location->search_filter()));
         // set to false if even one candidate was not filtered
         all_prefiltered = all_prefiltered && c_itr->prefiltered;
       }
@@ -769,8 +772,9 @@ struct bin_handler_t {
                          reach.inbound >= p_itr->location->minimum_inbound_reachability();
         // it's possible that it isnt reachable but the opposing is, switch to that if so
         if (!reachable && (opp_edgeid = reader.GetOpposingEdgeId(edge_id, opp_edge, opp_tile)) &&
-            costing->Allowed(opp_edge, opp_tile, kDisallowShortcut) &&
-            !search_filter(opp_edge, *costing, opp_tile, p_itr->location->search_filter())) {
+            costing->Allowed(opp_edge, opp_tile, opp_edgeid, kDisallowShortcut) &&
+            !search_filter(opp_edge, opp_edgeid, *costing, opp_tile,
+                           p_itr->location->search_filter())) {
           auto opp_reach = check_reachability(begin, end, opp_tile, opp_edge, opp_edgeid);
           if (opp_reach.outbound >= p_itr->location->minimum_outbound_reachability() &&
               opp_reach.inbound >= p_itr->location->minimum_inbound_reachability()) {
@@ -1036,17 +1040,16 @@ void Search::edges_in_bounds(const midgard::AABB2<midgard::PointLL>& bounds,
       tile = reader_.GetGraphTile(tileid);
       auto edges = tile->GetBin(bin);
       auto bounding_circles = tile->GetBoundingCircles(bin);
-      auto bounding_circle = bounding_circles.begin();
-      for (auto edge_it = edges.begin(); edge_it != edges.end(); ++edge_it, ++bounding_circle) {
-        auto edge_id = *edge_it;
+      for (size_t edge_index = 0; edge_index < edges.size(); ++edge_index) {
+        auto edge_id = edges[edge_index];
         tile = reader_.GetGraphTile(edge_id);
 
         if (!tile)
           continue;
 
         std::pair<PointLL, double> circle({0, 0}, 0);
-        if (has_bounding_circles && bounding_circle->is_valid())
-          circle = bounding_circle->get(bin_center_approximator, bin_center);
+        if (has_bounding_circles && bounding_circles[edge_index].is_valid())
+          circle = bounding_circles[edge_index].get(bin_center_approximator, bin_center);
         double radius = circle.second;
         if (radius != 0) {
           // we have a circle
