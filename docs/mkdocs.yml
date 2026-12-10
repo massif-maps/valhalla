@@ -182,6 +182,7 @@ nav:
       - Locate: api/locate.md
       - Elevation: api/elevation.md
       - Expansion: api/expansion.md
+      - Round trip: api/round_trip.md
       - Status: api/status.md
       - Tile: api/tile.md
   - Language bindings:

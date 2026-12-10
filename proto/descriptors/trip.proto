@@ -413,6 +413,22 @@ message TripRoute {
   // quality based on GPS accuracy and route consistency.
   float raw_score = 4;
   bool is_best = 5;
+  // Set for /round_trip routes.
+  RoundTripInfo round_trip = 6;
+}
+
+message RoundTripInfo {
+  // Relative length error against the requested length.
+  float length_error = 1;
+  // Share of the loop length that is travelled more than once.
+  float overlap = 2;
+  // Elevation gain and loss over the whole loop in meters.
+  float elevation_gain = 3;
+  float elevation_loss = 4;
+  // Number of intersections the loop passes more than once, apart from the start.
+  uint32 crossings = 5;
+  // The far point the loop was built around.
+  LatLng turnaround = 6;
 }
 
 message Trip {

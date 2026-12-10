@@ -42,7 +42,13 @@ void loki_worker_t::init_route(Api& request) {
   parse_locations(request.mutable_options()->mutable_locations(), request);
   // need to check location size here instead of in parse_locations because of locate action needing
   // a different size
-  if (request.options().locations_size() < 2) {
+  // a round trip starts and ends at its only location, any others are places it has to go through
+  // (with an approach, the second one is where the loop is)
+  const auto min_locations =
+      request.options().action() == Options::round_trip
+          ? (request.options().round_trip_options().approach() ? 2 : 1)
+          : 2;
+  if (request.options().locations_size() < min_locations) {
     throw valhalla_exception_t{120};
   };
   parse_costing(request);
@@ -58,6 +64,21 @@ void loki_worker_t::route(Api& request) {
   if (request.options().action() == Options::centroid) {
     check_locations(options.locations_size(), max_locations.find("centroid")->second);
     check_distance(options.locations(), max_distance.find("centroid")->second, true);
+  } else if (request.options().action() == Options::round_trip) {
+    if (costing_name == "multimodal" || costing_name == "transit" ||
+        costing_name == "auto_pedestrian") {
+      throw valhalla_exception_t{140};
+    }
+    const auto max_length = max_distance.find("round_trip")->second;
+    check_locations(options.locations_size(), max_locations.find("round_trip")->second);
+    check_distance(options.locations(), max_length, true);
+    if (options.round_trip_options().length() * 1000.f > max_length) {
+      throw valhalla_exception_t{166, std::to_string(static_cast<size_t>(max_length)) + " meters"};
+    }
+    if (options.round_trip_options().has_candidates_case() &&
+        options.round_trip_options().candidates() > max_round_trip_candidates) {
+      throw valhalla_exception_t{169, std::to_string(max_round_trip_candidates)};
+    }
   } else {
     check_locations(options.locations_size(), max_locations.find(costing_name)->second);
     check_distance(options.locations(), max_distance.find(costing_name)->second, false);
@@ -110,8 +131,12 @@ void loki_worker_t::route(Api& request) {
   std::unordered_map<size_t, size_t> color_counts;
   try {
     auto* locations = options.mutable_locations();
-    locations->begin()->set_minimum_inbound_reachability(0);
-    locations->rbegin()->set_minimum_outbound_reachability(0);
+    // a route leaves its first location and arrives at its last, a round trip does both everywhere:
+    // a start on a dead end stub or a tiny island must not be picked over the roads next to it
+    if (options.action() != Options::round_trip) {
+      locations->begin()->set_minimum_inbound_reachability(0);
+      locations->rbegin()->set_minimum_outbound_reachability(0);
+    }
     auto locations_size = locations->size();
 
     // in case of auto_pedestrian costing, we 1) only allow two locations

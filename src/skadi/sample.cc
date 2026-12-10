@@ -15,7 +15,9 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstring>
 #include <filesystem>
+#include <functional>
 #include <future>
 #include <list>
 #include <optional>
@@ -59,7 +61,7 @@ uint64_t file_size(const std::string& file_name) {
 namespace valhalla {
 namespace skadi {
 
-enum class format_t { UNKNOWN = 0, RAW = 1, GZIP = 2, LZ4 = 3 };
+enum class format_t { UNKNOWN = 0, RAW = 1, GZIP = 2, LZ4 = 3, REMOTE = 4, MISSING = 5 };
 
 // CARTOHACK
 /*
@@ -110,7 +112,11 @@ public:
     return rv;
   }
 
-  bool unpack(const char* unpacked) {
+  void set_remote() {
+    format = format_t::REMOTE;
+  }
+
+  bool unpack(const char* unpacked, const std::function<bool(char*)>& load) {
     this->unpacked = unpacked;
 
     if (format == format_t::GZIP) {
@@ -161,6 +167,11 @@ public:
       format = format_t::UNKNOWN;
       return false;
 #endif
+    } else if (format == format_t::REMOTE) {
+      if (!load || !load(const_cast<char*>(this->unpacked))) {
+        format = format_t::MISSING;
+        return false;
+      }
     } else {
       LOG_WARN("Corrupt elevation data of unknown type");
       format = format_t::UNKNOWN;
@@ -303,6 +314,8 @@ struct cache_t {
   std::recursive_mutex mutex;
   // Elevation tile path
   std::string data_source;
+  // Fills one tile in memory when there is no file for it; set only when tiles are not stored
+  std::function<bool(uint16_t, char*)> remote_load;
 
   void increment_usages(uint16_t index) {
     std::lock_guard<std::recursive_mutex> lock(mutex);
@@ -341,7 +354,8 @@ tile_data cache_t::source(uint16_t index) {
 
   // if we don't have anything maybe it's lazy loaded
   auto& item = cache[index];
-  if (item.get_data() == nullptr) {
+  if (item.get_data() == nullptr && item.get_format() != format_t::REMOTE &&
+      item.get_format() != format_t::MISSING) {
     mutex.lock();
     if (item.get_data() == nullptr) {
       auto f = data_source + get_hgt_file_name(index);
@@ -350,8 +364,15 @@ tile_data cache_t::source(uint16_t index) {
     mutex.unlock();
   }
 
+  if (item.get_format() == format_t::UNKNOWN && remote_load) {
+    std::lock_guard<std::recursive_mutex> lock(mutex);
+    if (item.get_format() == format_t::UNKNOWN) {
+      item.set_remote();
+    }
+  }
+
   // it wasn't in cache and when we tried to load it the file was of unknown type
-  if (item.get_format() == format_t::UNKNOWN) {
+  if (item.get_format() == format_t::UNKNOWN || item.get_format() == format_t::MISSING) {
     return {};
   }
 
@@ -396,7 +417,8 @@ tile_data cache_t::source(uint16_t index) {
   auto rv = tile_data(this, index, true, (const int16_t*)unpacked);
   mutex.unlock();
 
-  if (!item.unpack(unpacked)) {
+  auto load = [this, index](char* dest) { return remote_load && remote_load(index, dest); };
+  if (!item.unpack(unpacked, load)) {
     rv = tile_data();
   }
 
@@ -546,7 +568,7 @@ bool sample::fetch(uint16_t index) {
   // CARTOHACK
   return false;
   /*
-  if (url_.empty() || !remote_loader_)
+  if (url_.empty() || !remote_loader_ || cache_->remote_load)
     return false;
 
   auto elev = get_hgt_file_name(index);

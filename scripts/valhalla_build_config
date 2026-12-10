@@ -201,6 +201,7 @@ config = {
             "transit_available",
             "expansion",
             "centroid",
+            "round_trip",
             "status",
             "tile",
         ],
@@ -226,6 +227,7 @@ config = {
         "max_reserved_labels_count_astar": 2000000,
         "max_reserved_labels_count_bidir_astar": 1000000,
         "max_reserved_labels_count_dijkstras": 4000000,
+        "max_round_trip_expansion_edges": 2000000,
         "max_reserved_labels_count_bidir_dijkstras": 2000000,
         "clear_reserved_memory": False,
         "extended_search": False,
@@ -411,6 +413,7 @@ config = {
             "max_matrix_location_pairs": 2500,
         },
         "centroid": {"max_distance": 200000.0, "max_locations": 5},
+        "round_trip": {"max_distance": 150000.0, "max_locations": 10, "max_candidates": 10},
         "max_exclude_locations": 50,
         "max_reachability": 100,
         "max_radius": 200,
@@ -532,7 +535,7 @@ help_text = {
         "elevation_url_user_pw": 'User & password for HTTP basic auth in the form of "user:password"',
     },
     "loki": {
-        "actions": "Comma separated list of allowable actions for the service, one or more of: locate, route, height, optimized_route, isochrone, trace_route, trace_attributes, transit_available, expansion, centroid, status, tile",
+        "actions": "Comma separated list of allowable actions for the service, one or more of: locate, route, height, optimized_route, isochrone, trace_route, trace_attributes, transit_available, expansion, centroid, round_trip, status, tile",
         "use_connectivity": "a boolean value to know whether or not to construct the connectivity maps",
         "service_defaults": {
             "radius": "Default radius to apply to incoming locations should one not be supplied",
@@ -555,6 +558,7 @@ help_text = {
         "max_reserved_labels_count_astar": "Maximum capacity allowed to keep reserved for unidirectional A*.",
         "max_reserved_labels_count_bidir_astar": "Maximum capacity allowed to keep reserved for bidirectional A*.",
         "max_reserved_labels_count_dijkstras": "Maximum capacity allowed to keep reserved for unidirectional Dijkstras.",
+        "max_round_trip_expansion_edges": "Maximum number of edges the expansion of a round trip request settles. Beyond it the loops are shorter than asked for.",
         "max_reserved_labels_count_bidir_dijkstras": "Maximum capacity allowed to keep reserved for bidirectional Dijkstras.",
         "clear_reserved_memory": "If True clean reserved memory in path algorithms",
         "extended_search": "If True and 1 side of the bidirectional search is exhausted, causes the other side to continue if the starting location of that side began on a not_thru or closed edge",
@@ -764,6 +768,11 @@ help_text = {
         "centroid": {
             "max_distance": "Maximum b-line distance between any pair of locations in meters",
             "max_locations": "Maximum number of input locations, 127 is a hard limit and cannot be increased in config",
+        },
+        "round_trip": {
+            "max_distance": "Maximum round trip length in meters, also the maximum b-line distance between any pair of locations",
+            "max_locations": "Maximum number of input locations, the start and the places the loop has to pass",
+            "max_candidates": "Maximum number of loops that can be asked for in one request",
         },
         "max_exclude_locations": "Maximum number of avoid locations to allow in a request",
         "max_reachability": "Maximum reachability (number of nodes reachable) allowed on any one location",

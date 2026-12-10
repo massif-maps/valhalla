@@ -190,6 +190,7 @@ std::string serializePbf(Api& request) {
       // route like requests
       case Options::route:
       case Options::centroid:
+      case Options::round_trip:
       case Options::optimized_route:
       case Options::trace_route:
         selection.set_directions(true);

@@ -84,6 +84,8 @@ std::string actor_t::act(Api& api, const std::function<void()>* interrupt) {
       return expansion("", interrupt, &api);
     case Options::centroid:
       return centroid("", interrupt, &api);
+    case Options::round_trip:
+      return round_trip("", interrupt, &api);
     case Options::status:
       return status("", interrupt, &api);
     case Options::tile:
@@ -343,6 +345,32 @@ actor_t::centroid(const std::string& request_str, const std::function<void()>* i
   // route between the locations in the graph to find the best path
   pimpl->thor_worker.centroid(*api);
   // get some directions back from them and serialize
+  auto bytes = pimpl->odin_worker.narrate(*api);
+  return bytes;
+}
+
+std::string
+actor_t::round_trip(const std::string& request_str,
+                    const std::function<void()>* interrupt,
+                    Api* api) {
+  auto scoped_cleaner = make_finally([this]() {
+    if (auto_cleanup)
+      cleanup();
+  });
+  // set the interrupts
+  pimpl->set_interrupts(interrupt);
+  // if the caller doesn't want a copy we'll use this dummy
+  Api dummy;
+  if (!api) {
+    api = &dummy;
+  }
+  // parse the request
+  ParseApi(request_str, Options::round_trip, *api);
+  // check the request and locate the locations in the graph
+  pimpl->loki_worker.route(*api);
+  // find the loops
+  pimpl->thor_worker.round_trip(*api);
+  // narrate them if asked and serialize
   auto bytes = pimpl->odin_worker.narrate(*api);
   return bytes;
 }

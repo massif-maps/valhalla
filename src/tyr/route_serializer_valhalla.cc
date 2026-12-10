@@ -702,6 +702,24 @@ std::string serialize(Api& api) {
     // summary time/distance and other stats
     summary(api, i, writer);
 
+    // how good a loop is, only set by round_trip
+    if (api.trip().routes(i).has_round_trip()) {
+      const auto& round_trip = api.trip().routes(i).round_trip();
+      writer.start_object("round_trip");
+      writer("length_error", static_cast<double>(round_trip.length_error()));
+      writer("overlap", static_cast<double>(round_trip.overlap()));
+      writer("elevation_gain", static_cast<double>(round_trip.elevation_gain()));
+      writer("elevation_loss", static_cast<double>(round_trip.elevation_loss()));
+      writer("crossings", static_cast<uint64_t>(round_trip.crossings()));
+      if (round_trip.has_turnaround()) {
+        writer.start_object("turnaround");
+        writer("lat", static_cast<double>(round_trip.turnaround().lat()));
+        writer("lon", static_cast<double>(round_trip.turnaround().lng()));
+        writer.end_object();
+      }
+      writer.end_object();
+    }
+
     // get serialized warnings
     if (api.info().warnings_size() >= 1) {
       valhalla::tyr::serializeWarnings(api, writer);

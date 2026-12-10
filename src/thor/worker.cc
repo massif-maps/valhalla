@@ -67,7 +67,7 @@ thor_worker_t::thor_worker_t(const boost::property_tree::ptree& config,
       time_distance_bss_matrix_(config.get_child("thor")), isochrone_gen(config.get_child("thor")),
       reader(graph_reader ? graph_reader
                           : std::make_shared<baldr::GraphReader>(config.get_child("mjolnir"))),
-      matcher_factory(config, reader), controller{},
+      matcher_factory(config, reader), controller{}, round_trip_gen(config.get_child("thor")),
       allow_hierarchy_limits_modifications(
           config.get<bool>("service_limits.hierarchy_limits.allow_modification", false)) {
 
@@ -80,7 +80,8 @@ thor_worker_t::thor_worker_t(const boost::property_tree::ptree& config,
         kv.first == "max_timedep_distance_matrix" || kv.first == "max_alternates" ||
         kv.first == "max_exclude_polygons_length" || kv.first == "max_exclude_polygons_vertices" ||
         kv.first == "skadi" || kv.first == "trace" || kv.first == "isochrone" ||
-        kv.first == "centroid" || kv.first == "status" || kv.first == "tile" ||
+        kv.first == "centroid" || kv.first == "round_trip" || kv.first == "status" ||
+        kv.first == "tile" ||
         kv.first == "max_distance_disable_hierarchy_culling" || kv.first == "allow_hard_exclusions" ||
         kv.first == "hierarchy_limits" || kv.first == "min_linear_cost_factor" ||
         kv.first == "max_linear_cost_edges") {
@@ -172,6 +173,11 @@ thor_worker_t::work(const std::list<zmq::message_t>& job,
       }
       case Options::centroid: {
         centroid(request);
+        result.messages.emplace_back(serialize_to_pbf(request));
+        break;
+      }
+      case Options::round_trip: {
+        round_trip(request);
         result.messages.emplace_back(serialize_to_pbf(request));
         break;
       }
@@ -360,6 +366,7 @@ void thor_worker_t::cleanup() {
   time_distance_bss_matrix_.Clear();
   isochrone_gen.Clear();
   centroid_gen.Clear();
+  round_trip_gen.Clear();
   matcher_factory.ClearFullCache();
   if (reader->OverCommitted()) {
     reader->Trim();

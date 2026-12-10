@@ -15,6 +15,7 @@
 #include <valhalla/thor/isochrone.h>
 #include <valhalla/thor/multimodal_astar.h>
 #include <valhalla/thor/multimodal_transit.h>
+#include <valhalla/thor/round_trip.h>
 #include <valhalla/thor/timedistancebssmatrix.h>
 #include <valhalla/thor/timedistancematrix.h>
 #include <valhalla/thor/unidirectional_astar.h>
@@ -59,6 +60,7 @@ public:
   std::string trace_attributes(Api& request);
   std::string expansion(Api& request);
   void centroid(Api& request);
+  void round_trip(Api& request);
   void status(Api& request) const;
 
   void set_interrupt(const std::function<void()>* interrupt) override;
@@ -132,6 +134,7 @@ protected:
   meili::MapMatcherFactory matcher_factory;
   baldr::AttributesController controller;
   Centroid centroid_gen;
+  RoundTripExpansion round_trip_gen;
 
   // Hierarchy limits
   bool allow_hierarchy_limits_modifications;

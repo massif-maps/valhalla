@@ -14,6 +14,8 @@ Use the **elevation** service to find the elevation along a path or at specified
 
 You can use the **expansion** service to return a geojson representation of a graph traversal at a given location. See the [api documentation](./expansion.md).
 
+Use the **round trip** service to get loops of a given length that start and end at a location, optionally through other locations. See the [api documentation](./round_trip.md).
+
 The **locate** service allows you to get detailed metadata about the nodes and edges in the graph. See the [api documentation](./locate.md).
 
 The **status** service is a simple service that returns information about the running server or valhalla instance. See the [api documentation](./status.md).
