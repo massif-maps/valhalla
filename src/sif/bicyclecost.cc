@@ -31,6 +31,9 @@ constexpr float kDefaultGatePenalty = 300.0f; // Seconds
 constexpr float kDefaultBssCost = 120.0f;     // Seconds
 constexpr float kDefaultBssPenalty = 0.0f;    // Seconds
 constexpr float kDefaultNonNetworkPenalty = 0.0f;  // Factor between 0 and 1
+constexpr float kDefaultUnpavedPreference = 0.0f;  // Factor between 0 and 1
+// Cost kept on an unpaved edge at full preference (CARTOHACK)
+constexpr float kUnpavedCostReduction = 0.5f;
 
 // Other options
 constexpr float kDefaultUseRoad = 0.25f;          // Factor between 0 and 1
@@ -197,9 +200,6 @@ constexpr float kAvoidHillsStrength[] = {
 // factors.
 constexpr uint32_t kSpeedPenaltyThreshold = 40; // 40 KPH ~ 25 MPH
 
-// How much to favor bicycle networks.
-constexpr float kBicycleNetworkFactor = 0.95f;
-
 // Valid ranges and defaults
 constexpr ranged_default_t<float> kUseRoadRange{-100.0f, kDefaultUseRoad, 1.0f};
 constexpr ranged_default_t<float> kUseHillsRange{-100.0f, kDefaultUseHills, 1.0f};
@@ -210,6 +210,7 @@ constexpr ranged_default_t<float> kBSSCostRange{0, kDefaultBssCost, kMaxPenalty}
 constexpr ranged_default_t<float> kBSSPenaltyRange{0, kDefaultBssPenalty, kMaxPenalty};
 constexpr ranged_default_t<float> kNonNetworkPenaltyRange{0, kDefaultNonNetworkPenalty,
                                                                   kMaxPenalty};
+constexpr ranged_default_t<float> kUnpavedPreferenceRange{0.0f, kDefaultUnpavedPreference, 1.0f};
 BaseCostingOptionsConfig GetBaseCostOptsConfig() {
   BaseCostingOptionsConfig cfg{};
   // override defaults
@@ -414,6 +415,8 @@ public:
   float avoid_bad_surfaces_;  // Preference of avoiding bad surfaces for the bike type
   // CARTOHACK
   float non_network_factor_; // Factor to use when the edge is not on a bicycle network
+  // CARTOHACK
+  float unpaved_preference_; // 0..1: how much unpaved surfaces are made as cheap as paved ones
   float steps_factor_;        // Cost factor for steps, applied on top of a 1 kph pace
 
   // Average speed (kph) on smooth, flat roads.
@@ -495,6 +498,7 @@ BicycleCost::BicycleCost(const Costing& costing)
   minimal_surface_penalized_ = kWorstAllowedSurface[static_cast<uint32_t>(type_)];
   worst_allowed_surface_ = avoid_bad_surfaces_ == 1.0f ? minimal_surface_penalized_ : Surface::kPath;
   non_network_factor_ = costing_options.non_network_penalty();
+  unpaved_preference_ = costing_options.unpaved_preference();
   steps_factor_ = costing_options.steps_factor();
 
   // Set the surface speed factors for the bicycle type.
@@ -742,10 +746,20 @@ Cost BicycleCost::EdgeCost(const baldr::DirectedEdge* edge,
   // walking speed. Otherwise, set speed based on surface factor and grade. Lower bike speed
   // for rougher surfaces (amount depends on on the bicycle type). Weighted grade (relative
   // measure of elevation change along the edge) modulates speed based on elevation changes.
+  float surface_speed_factor = surface_speed_factor_[static_cast<uint32_t>(edge->surface())];
+  // a path is singletrack, only a mountain bike prefers it to a track
+  if (unpaved_preference_ > 0.0f && edge->surface() >= Surface::kCompacted &&
+      edge->surface() != Surface::kImpassable &&
+      (edge->surface() != Surface::kPath || type_ == BicycleType::kMountain)) {
+    // CARTOHACK: valhalla only ever slows down on unpaved ways, so it never picks them over
+    // tarmac. Make them as fast as paved ones and cheaper per second as the preference grows.
+    surface_speed_factor += (1.0f - surface_speed_factor) * unpaved_preference_;
+    factor *= 1.0f - kUnpavedCostReduction * unpaved_preference_;
+  }
   uint32_t bike_speed =
       edge->dismount() ? kDismountSpeed
                        : static_cast<uint32_t>(
-                             (speed_ * surface_speed_factor_[static_cast<uint32_t>(edge->surface())] *
+                             (speed_ * surface_speed_factor *
                               kGradeBasedSpeedFactor[edge->weighted_grade()]) +
                              0.5f);
 
@@ -954,6 +968,8 @@ void ParseBicycleCostOptions(const rapidjson::Document& doc,
   // CARTOHACK
   JSON_PBF_RANGED_DEFAULT(co, kNonNetworkPenaltyRange, json, "/non_network_penalty",
                           non_network_penalty, warnings);
+  JSON_PBF_RANGED_DEFAULT(co, kUnpavedPreferenceRange, json, "/unpaved_preference",
+                          unpaved_preference, warnings);
 }
 
 cost_ptr_t CreateBicycleCost(const Costing& costing_options) {

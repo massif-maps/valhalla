@@ -373,6 +373,12 @@ loki_worker_t::loki_worker_t(const boost::property_tree::ptree& config,
         kv.first == "max_linear_cost_edges") {
       continue;
     }
+    if (kv.first == "round_trip") {
+      max_locations.emplace(kv.first, config.get<size_t>("service_limits.round_trip.max_locations"));
+      max_distance.emplace(kv.first, config.get<float>("service_limits.round_trip.max_distance"));
+      max_round_trip_candidates = config.get<uint32_t>("service_limits.round_trip.max_candidates");
+      continue;
+    }
     if (kv.first != "trace" && kv.first != "auto_pedestrian") {
       max_locations.emplace(kv.first,
                             config.get<size_t>("service_limits." + kv.first + ".max_locations"));
@@ -550,6 +556,7 @@ loki_worker_t::work(const std::list<zmq::message_t>& job,
     switch (options.action()) {
       case Options::route:
       case Options::centroid:
+      case Options::round_trip:
         route(request);
         result.messages.emplace_back(request.SerializeAsString());
         break;

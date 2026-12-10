@@ -174,6 +174,7 @@ boost::property_tree::ptree make_config(const std::string& path_prefix,
           "transit_available",
           "expansion",
           "centroid",
+          "round_trip",
           "status"
         ],
         "service": {
@@ -320,6 +321,11 @@ boost::property_tree::ptree make_config(const std::string& path_prefix,
         "centroid": {
           "max_distance": 200000.0,
           "max_locations": 5
+        },
+        "round_trip": {
+          "max_distance": 150000.0,
+          "max_locations": 10,
+          "max_candidates": 10
         },
         "hierarchy_limits": {
             "allow_modification": false,

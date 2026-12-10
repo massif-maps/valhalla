@@ -34,6 +34,7 @@ TEST(pbf_api, pbf_in_out) {
                                                   Options::trace_route,
                                                   Options::optimized_route,
                                                   Options::centroid,
+                                                  Options::round_trip,
                                                   Options::trace_attributes,
                                                   Options::status,
                                                   Options::sources_to_targets,
@@ -65,6 +66,10 @@ TEST(pbf_api, pbf_in_out) {
     } else if (action == Options::tile) {
       expected_pbf = gurka::do_action(Options::Action(action), map, "E", 8, "pedestrian", {}, nullptr,
                                       &expected_json, &request_json);
+    } else if (action == Options::round_trip) {
+      expected_pbf = gurka::do_action(Options::Action(action), map, {"A"}, "pedestrian",
+                                      {{"/round_trip/length", "0.05"}}, {}, &expected_json, "break",
+                                      &request_json);
     } else {
       expected_pbf = gurka::do_action(Options::Action(action), map, {"A", "C", "I", "G"},
                                       "pedestrian", {}, {}, &expected_json, "break", &request_json);

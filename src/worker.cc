@@ -20,6 +20,7 @@
 #include <cpp-statsd-client/StatsdClient.hpp>
 */
 
+#include <algorithm>
 #include <sstream>
 
 using namespace valhalla;
@@ -77,8 +78,9 @@ bool is_format_supported(Options::Action action, Options::Format format) {
           (1 << Options::sources_to_targets) | (1 << Options::expansion),
       // pbf
       (1 << Options::route) | (1 << Options::optimized_route) | (1 << Options::trace_route) |
-          (1 << Options::centroid) | (1 << Options::trace_attributes) | (1 << Options::status) |
-          (1 << Options::sources_to_targets) | (1 << Options::isochrone) | (1 << Options::expansion),
+          (1 << Options::centroid) | (1 << Options::round_trip) | (1 << Options::trace_attributes) |
+          (1 << Options::status) | (1 << Options::sources_to_targets) | (1 << Options::isochrone) |
+          (1 << Options::expansion),
   // geotiff
 #ifdef ENABLE_GEOTIFF
       (1 << Options::isochrone),
@@ -797,6 +799,9 @@ void from_json(rapidjson::Document& doc, Options::Action action, Api& api, odin:
   DirectionsType directions_type;
   if (dir_type && DirectionsType_Enum_Parse(*dir_type, &directions_type)) {
     options.set_directions_type(directions_type);
+  } else if (options.action() == Options::round_trip) {
+    // loops are mostly drawn, not narrated
+    options.set_directions_type(DirectionsType::none);
   }
 
   auto reverse_tt_strategy = rapidjson::get_optional<std::string>(doc, "/reverse_time_tracking");
@@ -900,6 +905,10 @@ void from_json(rapidjson::Document& doc, Options::Action action, Api& api, odin:
            options.costing_type() == Costing::transit) {
     options.set_date_time_type(Options::current);
     options.set_date_time("current");
+  }
+
+  if (options.action() == Options::round_trip && options.date_time_type() != Options::no_time) {
+    throw valhalla_exception_t{145};
   }
 
   // failure scenarios with respect to time dependence
@@ -1360,6 +1369,43 @@ void from_json(rapidjson::Document& doc, Options::Action action, Api& api, odin:
       rapidjson::get<bool>(doc, "/roundabout_exits",
                            options.has_roundabout_exits_case() ? options.roundabout_exits() : true);
   options.set_roundabout_exits(roundabout_exits);
+
+  if (options.action() == Options::round_trip) {
+    auto& round_trip = *options.mutable_round_trip_options();
+    if (auto length = rapidjson::get_optional<float>(doc, "/round_trip/length")) {
+      round_trip.set_length(*length);
+    }
+    if (round_trip.length() <= 0) {
+      throw valhalla_exception_t{116};
+    }
+    auto fraction = [&](const char* name) { return rapidjson::get_optional<float>(doc, name); };
+    if (auto tolerance = fraction("/round_trip/length_tolerance")) {
+      round_trip.set_length_tolerance(std::clamp(*tolerance, 0.f, 1.f));
+    }
+    if (auto candidates = rapidjson::get_optional<uint32_t>(doc, "/round_trip/candidates")) {
+      round_trip.set_candidates(std::max(1u, *candidates));
+    }
+    if (auto seed = rapidjson::get_optional<uint32_t>(doc, "/round_trip/seed")) {
+      round_trip.set_seed(*seed);
+    }
+    if (auto target = fraction("/round_trip/elevation_gain/target")) {
+      round_trip.set_elevation_gain(std::max(0.f, *target));
+    }
+    if (auto tolerance = fraction("/round_trip/elevation_gain/tolerance")) {
+      round_trip.set_elevation_gain_tolerance(std::clamp(*tolerance, 0.f, 1.f));
+    }
+    if (auto overlap = fraction("/round_trip/max_overlap")) {
+      round_trip.set_max_overlap(std::clamp(*overlap, 0.f, 1.f));
+    }
+    round_trip.set_approach(rapidjson::get<bool>(doc, "/round_trip/approach", false));
+    if (auto avoid = rapidjson::get_optional<bool>(doc, "/round_trip/avoid_defects")) {
+      round_trip.set_avoid_defects(*avoid);
+    }
+    if (auto heading = fraction("/round_trip/heading")) {
+      const float wrapped = std::fmod(*heading, 360.f);
+      round_trip.set_heading(wrapped < 0 ? wrapped + 360.f : wrapped);
+    }
+  }
 
   // force these into the output so its obvious what we did to the user
   doc.AddMember({"language", allocator}, {options.language(), allocator}, allocator);

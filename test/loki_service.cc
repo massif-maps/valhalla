@@ -557,6 +557,8 @@ TEST(LokiService, test_actions_whitelist) {
         endpoint += R"(?json={"action": "isochrone"})";
       } else if (action == Options::tile) {
         endpoint += R"(?json={"tile": {"z": 14,"x": 8425,"y": 5405}})";
+      } else if (action == Options::round_trip) {
+        endpoint += R"(?json={"round_trip": {"length": 10}})";
       }
       return "/" + endpoint;
     };

@@ -15,6 +15,8 @@ set(sources
   unidirectional_astar.cc
   worker.cc
   centroid.cc
+  round_trip.cc
+  round_trip_action.cc
   expansion_action.cc
   isochrone_action.cc
   isochrone.cc

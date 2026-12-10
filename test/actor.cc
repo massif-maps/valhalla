@@ -162,6 +162,10 @@ TEST(Actor, SupportedFormats) {
   isochrone_options.set_costing_type(Costing_Type::Costing_Type_auto_);
   isochrone_options.mutable_locations()->Add()->CopyFrom(loc1);
 
+  // for round_trip
+  Options round_trip_options = options;
+  round_trip_options.mutable_round_trip_options()->set_length(5.f);
+
   // for tile
   Options tile_options;
   auto* xyz = tile_options.mutable_tile_xyz();
@@ -187,6 +191,7 @@ TEST(Actor, SupportedFormats) {
       {Options::transit_available, &tyr::actor_t::transit_available, options},
       {Options::expansion, &tyr::actor_t::expansion, options},
       {Options::centroid, &tyr::actor_t::centroid, options},
+      {Options::round_trip, &tyr::actor_t::round_trip, round_trip_options},
       {Options::status, &tyr::actor_t::status, options},
       {Options::tile, &tyr::actor_t::tile, tile_options},
   };
